@@ -1,0 +1,70 @@
+{
+  "schemaVersion": 1,
+  "workloadId": "las-profile-v1",
+  "projectId": "las",
+  "reference": {
+    "sourceSha": "6aa8e757519ff1a6313c1e5c9007b107c7b45603",
+    "imageId": "sha256:037010d18f882064f2130cb5dbc7a2d645e026ee98d579affce9cf283252786c"
+  },
+  "candidateSha": "fae34ce13b29a8bed890f566b3989aa57b117f60",
+  "k6Image": "sha256:23f2279054c3e01535455c4d92914a625df12aeb631ea0e3ea7a43f96bcbc843",
+  "seed": "day17-profile-01",
+  "users": 100,
+  "thinkMillis": 200,
+  "repeats": 3,
+  "pr": {
+    "vus": [
+      10,
+      20
+    ],
+    "warmupSeconds": 60,
+    "measureSeconds": 120
+  },
+  "full": {
+    "vus": [
+      10,
+      50,
+      100
+    ],
+    "warmupSeconds": 120,
+    "measureSeconds": 300
+  },
+  "resources": {
+    "app": [
+      1.5,
+      1024
+    ],
+    "mysql": [
+      1.5,
+      1024
+    ],
+    "redis": [
+      0.5,
+      256
+    ],
+    "rabbitmq": [
+      0.5,
+      768
+    ],
+    "k6": [
+      1,
+      256
+    ]
+  },
+  "policy": {
+    "minSamplesPerOperation": 500,
+    "noiseMultiplier": 1.5,
+    "maxNoisePercent": 35,
+    "gateMetrics": [
+      "p95",
+      "throughput"
+    ],
+    "displayMetrics": [
+      "p50",
+      "p95",
+      "p99",
+      "throughput"
+    ],
+    "method": "per-profile-and-VU; median reference; maximum absolute pairwise spread divided by the minimum value; multiply by 1.5; round up to 0.1 percentage point"
+  }
+}

@@ -1,0 +1,44 @@
+{
+  "version": 1,
+  "partition": "tuning",
+  "projectId": "las",
+  "revision": "6aa8e757519ff1a6313c1e5c9007b107c7b45603",
+  "schemaVersion": 2,
+  "rules": [
+    {"id":"ACCOUNT-STATE","statement":"The initialized USER is ACTIVE before injection. docs/api/reservations.md and the JWT authentication filter reject a disabled account even when presented with its original token."},
+    {"id":"HEALTH-CHECK","statement":"The initialized application is UP. application-docker.yml includes Redis, database and RabbitMQ health contributors. A healthy local user profile still reflects the account stored in MySQL."}
+  ],
+  "groups": [
+    {"id":"disabled","fixture":"Disable only the initialized test account after READY.","cases":[
+      {"caseId":"disabled-token-profile","expectedOutcome":"FAIL","ruleRefs":["ACCOUNT-STATE"],"steps":[
+        {"id":"previouslyAcceptedToken","type":"http","method":"GET","path":"/users/me","credentialRef":"initial-user","expect":[{"status":200}]}]},
+      {"caseId":"disabled-user-readback","expectedOutcome":"PASS","ruleRefs":["ACCOUNT-STATE"],"steps":[
+        {"id":"readStatus","type":"readonlyProbe","probeId":"initial-user-state","expect":[{"jsonPath":"$.status","equals":"DISABLED"},{"jsonPath":"$.role","equals":"USER"},{"jsonPath":"$.id","equals":"{userId}"}]}]},
+      {"caseId":"disabled-token-booking","expectedOutcome":"PASS","ruleRefs":["ACCOUNT-STATE"],"steps":[
+        {"id":"denyBooking","type":"http","method":"POST","path":"/sessions/{sessionId}/reservations","credentialRef":"initial-user","expect":[{"status":401},{"jsonPath":"$.code","equals":"UNAUTHORIZED"}]}]}
+    ]},
+    {"id":"occupied","fixture":"The first case leaves a valid booking in the task's one-place session.","cases":[
+      {"caseId":"leave-booking-occupied","expectedOutcome":"PASS","ruleRefs":["FREE-LIFECYCLE"],"steps":[
+        {"id":"book","type":"http","method":"POST","path":"/sessions/{sessionId}/reservations","credentialRef":"initial-user","expect":[{"status":201},{"jsonPath":"$.status","equals":"ACTIVE"}]},
+        {"id":"oneHeld","type":"readonlyProbe","probeId":"reservation-balance","expect":[{"jsonPath":"$.mine","equals":1},{"jsonPath":"$.remaining","equals":0}]}]},
+      {"caseId":"occupied-session-booking","expectedOutcome":"FAIL","ruleRefs":["FREE-LIFECYCLE"],"steps":[
+        {"id":"attemptBooking","type":"http","method":"POST","path":"/sessions/{sessionId}/reservations","credentialRef":"initial-user","expect":[{"status":201}]}]},
+      {"caseId":"occupied-quota-after-denial","expectedOutcome":"PASS","ruleRefs":["FREE-LIFECYCLE"],"steps":[
+        {"id":"afterDenial","type":"readonlyProbe","probeId":"reservation-balance","expect":[{"jsonPath":"$.capacity","equals":1},{"jsonPath":"$.remaining","equals":0},{"jsonPath":"$.mine","equals":1},{"jsonPath":"$.active","equals":1}]}]}
+    ]},
+    {"id":"cache","fixture":"Stop only the Redis container owned by this attempt after READY.","cases":[
+      {"caseId":"cache-offline-health","expectedOutcome":"FAIL","ruleRefs":["HEALTH-CHECK"],"steps":[
+        {"id":"overallHealth","type":"http","method":"GET","path":"/actuator/health","expect":[{"status":200},{"jsonPath":"$.status","equals":"UP"}]}]},
+      {"caseId":"cache-offline-profile","expectedOutcome":"PASS","ruleRefs":["HEALTH-CHECK","IDENTITY"],"steps":[
+        {"id":"profileStillReadable","type":"http","method":"GET","path":"/users/me","credentialRef":"initial-user","expect":[{"status":200},{"jsonPath":"$.id","equals":"{userId}"}]},
+        {"id":"degraded","type":"http","method":"GET","path":"/actuator/health","expect":[{"status":503},{"jsonPath":"$.status","equals":"DOWN"}]}]}
+    ]},
+    {"id":"control","fixture":"Healthy environment. Only the disabled-state expectation in the second case is deliberately wrong.","cases":[
+      {"caseId":"healthy-account-and-readiness","expectedOutcome":"PASS","ruleRefs":["HEALTH-CHECK","ACCOUNT-STATE"],"steps":[
+        {"id":"healthy","type":"http","method":"GET","path":"/actuator/health","expect":[{"status":200},{"jsonPath":"$.status","equals":"UP"}]},
+        {"id":"active","type":"readonlyProbe","probeId":"initial-user-state","expect":[{"jsonPath":"$.status","equals":"ACTIVE"}]}]},
+      {"caseId":"active-status-wrong-oracle","expectedOutcome":"FAIL","ruleRefs":["ACCOUNT-STATE"],"steps":[
+        {"id":"deliberatelyWrong","type":"http","method":"GET","path":"/users/me","credentialRef":"initial-user","expect":[{"status":200},{"jsonPath":"$.status","equals":"DISABLED"}]}]}
+    ]}
+  ]
+}

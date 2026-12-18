@@ -1,0 +1,7 @@
+/mvnw text eol=lf
+*.cmd text eol=crlf
+/src/main/resources/runner/build.sh text eol=lf
+# These inputs and receipts are identified by their exact bytes in a confirmed baseline.
+/config/performance/** -text
+/scripts/p4/k6/profile.js -text
+/verification/p4/day17-*/** -text

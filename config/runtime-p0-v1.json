@@ -1,0 +1,57 @@
+{
+  "version": 1,
+  "status": "P0_DRAFT",
+  "scope": "minimal probes; global task scheduler enforcement planned",
+  "model": {
+    "provider": "deepseek-v4-pro",
+    "maxRequests": 2,
+    "maxCompletionTokensPerRequest": 384,
+    "requestTimeoutSeconds": 30,
+    "basis": "Day02 live success used two requests and 112 total output tokens; existing probe allows 384 per request"
+  },
+  "tools": {
+    "proposedMaxSteps": 8,
+    "metricTimeoutSeconds": 5,
+    "basis": "one metric read per model probe; allowance for follow-up diagnostic queries remains provisional"
+  },
+  "search": {
+    "enabledByDefault": false,
+    "taskEnabledByDefault": false,
+    "maxRequestsIncludingPageRedirects": 4,
+    "requestTimeoutSeconds": 10,
+    "sessionDeadlineSeconds": 60,
+    "maxResults": 5,
+    "maxResponseBytes": 512000,
+    "maxExcerptCharacters": 8000,
+    "maxRedirects": 3,
+    "automaticRetries": 0,
+    "unitPriceUsd": 0.00075,
+    "maxReservedUsd": 0.003,
+    "pricingSource": "https://api-docs.deepseek.com/guides/search/",
+    "billingStatus": "live search pending user credential"
+  },
+  "retrieval": {
+    "modelConfig": "config/embedding-model.json",
+    "dimensions": 384,
+    "topK": 3,
+    "runtime": "local Docker Java21 CPU",
+    "cpus": 2,
+    "memory": "2g",
+    "network": "none",
+    "processTimeoutSeconds": 180,
+    "indexMaxBytes": 20000000
+  },
+  "task": {
+    "proposedDeadlineSeconds": 660,
+    "basis": "existing phase caps: environment 300 + model 60 + search 60 + CPU probe 180 + cleanup 35 = 635 seconds, rounded up",
+    "normalAndFaultTimingSource": "verification/p0/day03-samples.json",
+    "fullTaskPerformanceThreshold": null,
+    "originalTimeScenarioDeadline": null
+  },
+  "budget": {
+    "developmentAndEvaluationUsd": 120,
+    "monthlyOperationUsd": 20,
+    "actualModelBilling": "pending provider bill",
+    "day03PaidProviderRequests": 0
+  }
+}

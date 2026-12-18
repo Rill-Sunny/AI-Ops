@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "id": "las-maven-java23-v1",
+  "repositories": {"las": "../limited-activities-system"},
+  "builderImage": "maven:3.9.9-eclipse-temurin-23@sha256:6df31244c87c5107dd2c3f62f5634e5cb3cddedbb99b07cb8778284f576c2646",
+  "runtimeImage": "eclipse-temurin:23.0.2_7-jre-noble@sha256:482448f7d10c123f7453a2ef54035a315399547fdfc8339c37b69995845b8738",
+  "mysqlImage": "mysql:8.4.11@sha256:0f51e63e537a1f176423fa03ef559aabe6fa4372a53160a44bc7e75da7d15364",
+  "redisImage": "redis:8.10.3@sha256:1f88291b4c57bdf249f02eb085a8669889b2d2954e91d4de5118a5da6b78dd53",
+  "rabbitImage": "rabbitmq:4.4.0-management@sha256:7ddb7fd4630026bc84f72760f33629e8c1ef3bb106360fb385fae0dd4ef886f3",
+  "buildTimeoutSeconds": 600,
+  "healthTimeoutSeconds": 180,
+  "integrationTimeoutSeconds": 300
+}

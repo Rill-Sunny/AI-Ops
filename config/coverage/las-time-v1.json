@@ -1,0 +1,23 @@
+{
+  "version": 1,
+  "sourceRevision": "6aa8e757519ff1a6313c1e5c9007b107c7b45603",
+  "timeScale": 1,
+  "databaseTimeZone": "+08:00",
+  "expirations": [
+    {"entity":"ticket_order","lifetimeSeconds":900,"expectedReason":"EXPIRED"},
+    {"entity":"product_order","lifetimeSeconds":900,"expectedReason":"EXPIRED"}
+  ],
+  "refundDates": [
+    {"daysSinceOpen":1,"daysUntilSession":9,"feePercent":0},
+    {"daysSinceOpen":3,"daysUntilSession":31,"feePercent":0},
+    {"daysSinceOpen":3,"daysUntilSession":20,"feePercent":15},
+    {"daysSinceOpen":3,"daysUntilSession":12,"feePercent":40},
+    {"daysSinceOpen":3,"daysUntilSession":9,"feePercent":null}
+  ],
+  "exactBoundaries": {
+    "testClass":"com.limitactivitysystem.refund.service.OrdinaryTicketRefundPolicyTest",
+    "activityOpeningHours":48,
+    "daysBeforeSession":[30,14,10,0],
+    "offsetMilliseconds":[-1,0,1]
+  }
+}

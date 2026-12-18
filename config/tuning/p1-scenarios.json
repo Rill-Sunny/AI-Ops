@@ -1,0 +1,767 @@
+{
+  "version": 1,
+  "partition": "tuning",
+  "rules": [
+    {
+      "id": "IDENTITY",
+      "statement": "docs/api/README.md and the fixed OpenAPI: authenticated profile belongs to the active USER, anonymous access returns UNAUTHORIZED."
+    },
+    {
+      "id": "FREE-LIFECYCLE",
+      "statement": "docs/api/reservations.md: one active reservation consumes one quota, owner cancellation restores it exactly once; duplicate requests return the documented business code."
+    }
+  ],
+  "cases": [
+    {
+      "schemaVersion": 2,
+      "caseId": "auth-login-profile",
+      "projectId": "las",
+      "revision": "6aa8e757519ff1a6313c1e5c9007b107c7b45603",
+      "ruleRefs": [
+        "IDENTITY"
+      ],
+      "steps": [
+        {
+          "id": "login",
+          "type": "http",
+          "method": "POST",
+          "path": "/auth/login",
+          "expect": [
+            {
+              "status": 200
+            },
+            {
+              "jsonPath": "$.accessToken",
+              "type": "string"
+            }
+          ],
+          "body": {
+            "username": "{username}",
+            "password": "{password}"
+          }
+        },
+        {
+          "id": "profile",
+          "type": "http",
+          "method": "GET",
+          "path": "/users/me",
+          "expect": [
+            {
+              "status": 200
+            },
+            {
+              "jsonPath": "$.id",
+              "equals": "{userId}"
+            },
+            {
+              "jsonPath": "$.role",
+              "equals": "USER"
+            },
+            {
+              "jsonPath": "$.status",
+              "equals": "ACTIVE"
+            }
+          ],
+          "credentialRef": "login-token"
+        }
+      ]
+    },
+    {
+      "schemaVersion": 2,
+      "caseId": "auth-anonymous",
+      "projectId": "las",
+      "revision": "6aa8e757519ff1a6313c1e5c9007b107c7b45603",
+      "ruleRefs": [
+        "IDENTITY"
+      ],
+      "steps": [
+        {
+          "id": "anonymous",
+          "type": "http",
+          "method": "GET",
+          "path": "/users/me",
+          "expect": [
+            {
+              "status": 401
+            },
+            {
+              "jsonPath": "$.code",
+              "equals": "UNAUTHORIZED"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "schemaVersion": 2,
+      "caseId": "auth-profile-db",
+      "projectId": "las",
+      "revision": "6aa8e757519ff1a6313c1e5c9007b107c7b45603",
+      "ruleRefs": [
+        "IDENTITY"
+      ],
+      "steps": [
+        {
+          "id": "profile",
+          "type": "http",
+          "method": "GET",
+          "path": "/users/me",
+          "expect": [
+            {
+              "status": 200
+            },
+            {
+              "jsonPath": "$.id",
+              "equals": "{userId}"
+            },
+            {
+              "jsonPath": "$.role",
+              "equals": "USER"
+            },
+            {
+              "jsonPath": "$.status",
+              "equals": "ACTIVE"
+            }
+          ],
+          "credentialRef": "initial-user"
+        },
+        {
+          "id": "stored",
+          "type": "readonlyProbe",
+          "probeId": "initial-user-state",
+          "expect": [
+            {
+              "jsonPath": "$.id",
+              "equals": "{userId}"
+            },
+            {
+              "jsonPath": "$.role",
+              "equals": "USER"
+            },
+            {
+              "jsonPath": "$.status",
+              "equals": "ACTIVE"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "schemaVersion": 2,
+      "caseId": "reserve-anonymous",
+      "projectId": "las",
+      "revision": "6aa8e757519ff1a6313c1e5c9007b107c7b45603",
+      "ruleRefs": [
+        "FREE-LIFECYCLE"
+      ],
+      "steps": [
+        {
+          "id": "denied",
+          "type": "http",
+          "method": "POST",
+          "path": "/sessions/{sessionId}/reservations",
+          "expect": [
+            {
+              "status": 401
+            },
+            {
+              "jsonPath": "$.code",
+              "equals": "UNAUTHORIZED"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "schemaVersion": 2,
+      "caseId": "reserve-lifecycle",
+      "projectId": "las",
+      "revision": "6aa8e757519ff1a6313c1e5c9007b107c7b45603",
+      "ruleRefs": [
+        "IDENTITY",
+        "FREE-LIFECYCLE"
+      ],
+      "steps": [
+        {
+          "id": "login",
+          "type": "http",
+          "method": "POST",
+          "path": "/auth/login",
+          "expect": [
+            {
+              "status": 200
+            },
+            {
+              "jsonPath": "$.accessToken",
+              "type": "string"
+            }
+          ],
+          "body": {
+            "username": "{username}",
+            "password": "{password}"
+          }
+        },
+        {
+          "id": "reserve",
+          "type": "http",
+          "method": "POST",
+          "path": "/sessions/{sessionId}/reservations",
+          "expect": [
+            {
+              "status": 201
+            },
+            {
+              "jsonPath": "$.userId",
+              "equals": "{userId}"
+            },
+            {
+              "jsonPath": "$.status",
+              "equals": "ACTIVE"
+            },
+            {
+              "jsonPath": "$.reservationId",
+              "type": "number"
+            }
+          ],
+          "credentialRef": "login-token",
+          "extract": {
+            "id": "$.reservationId"
+          }
+        },
+        {
+          "id": "occupied",
+          "type": "readonlyProbe",
+          "probeId": "reservation-balance",
+          "expect": [
+            {
+              "jsonPath": "$.active",
+              "equals": 1
+            },
+            {
+              "jsonPath": "$.mine",
+              "equals": 1
+            },
+            {
+              "jsonPath": "$.remaining",
+              "equals": 0
+            },
+            {
+              "jsonPath": "$.capacity",
+              "equals": 1
+            }
+          ]
+        },
+        {
+          "id": "cancel",
+          "type": "http",
+          "method": "POST",
+          "path": "/reservations/{id}/cancel",
+          "expect": [
+            {
+              "status": 200
+            },
+            {
+              "jsonPath": "$.reservationId",
+              "equals": "{id}"
+            },
+            {
+              "jsonPath": "$.status",
+              "equals": "CANCELLED"
+            }
+          ],
+          "credentialRef": "initial-user"
+        },
+        {
+          "id": "restored",
+          "type": "readonlyProbe",
+          "probeId": "reservation-balance",
+          "expect": [
+            {
+              "jsonPath": "$.active",
+              "equals": 0
+            },
+            {
+              "jsonPath": "$.mine",
+              "equals": 0
+            },
+            {
+              "jsonPath": "$.remaining",
+              "equals": 1
+            },
+            {
+              "jsonPath": "$.capacity",
+              "equals": 1
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "schemaVersion": 2,
+      "caseId": "reserve-duplicate",
+      "projectId": "las",
+      "revision": "6aa8e757519ff1a6313c1e5c9007b107c7b45603",
+      "ruleRefs": [
+        "FREE-LIFECYCLE"
+      ],
+      "steps": [
+        {
+          "id": "reserve",
+          "type": "http",
+          "method": "POST",
+          "path": "/sessions/{sessionId}/reservations",
+          "expect": [
+            {
+              "status": 201
+            },
+            {
+              "jsonPath": "$.userId",
+              "equals": "{userId}"
+            },
+            {
+              "jsonPath": "$.status",
+              "equals": "ACTIVE"
+            },
+            {
+              "jsonPath": "$.reservationId",
+              "type": "number"
+            }
+          ],
+          "credentialRef": "initial-user",
+          "extract": {
+            "id": "$.reservationId"
+          }
+        },
+        {
+          "id": "duplicateGroup",
+          "type": "concurrent",
+          "concurrency": 2,
+          "repetitions": 2,
+          "step": {
+            "id": "duplicate",
+            "type": "http",
+            "method": "POST",
+            "path": "/sessions/{sessionId}/reservations",
+            "expect": [
+              {
+                "status": 409
+              },
+              {
+                "jsonPath": "$.code",
+                "equals": "RESERVATION_ALREADY_ACTIVE"
+              }
+            ],
+            "credentialRef": "initial-user"
+          }
+        },
+        {
+          "id": "unique",
+          "type": "readonlyProbe",
+          "probeId": "reservation-balance",
+          "expect": [
+            {
+              "jsonPath": "$.active",
+              "equals": 1
+            },
+            {
+              "jsonPath": "$.mine",
+              "equals": 1
+            },
+            {
+              "jsonPath": "$.remaining",
+              "equals": 0
+            },
+            {
+              "jsonPath": "$.capacity",
+              "equals": 1
+            }
+          ]
+        },
+        {
+          "id": "cancel",
+          "type": "http",
+          "method": "POST",
+          "path": "/reservations/{id}/cancel",
+          "expect": [
+            {
+              "status": 200
+            },
+            {
+              "jsonPath": "$.reservationId",
+              "equals": "{id}"
+            },
+            {
+              "jsonPath": "$.status",
+              "equals": "CANCELLED"
+            }
+          ],
+          "credentialRef": "initial-user"
+        }
+      ]
+    },
+    {
+      "schemaVersion": 2,
+      "caseId": "cancel-duplicate",
+      "projectId": "las",
+      "revision": "6aa8e757519ff1a6313c1e5c9007b107c7b45603",
+      "ruleRefs": [
+        "FREE-LIFECYCLE"
+      ],
+      "steps": [
+        {
+          "id": "reserve",
+          "type": "http",
+          "method": "POST",
+          "path": "/sessions/{sessionId}/reservations",
+          "expect": [
+            {
+              "status": 201
+            },
+            {
+              "jsonPath": "$.userId",
+              "equals": "{userId}"
+            },
+            {
+              "jsonPath": "$.status",
+              "equals": "ACTIVE"
+            },
+            {
+              "jsonPath": "$.reservationId",
+              "type": "number"
+            }
+          ],
+          "credentialRef": "initial-user",
+          "extract": {
+            "id": "$.reservationId"
+          }
+        },
+        {
+          "id": "cancel",
+          "type": "http",
+          "method": "POST",
+          "path": "/reservations/{id}/cancel",
+          "expect": [
+            {
+              "status": 200
+            },
+            {
+              "jsonPath": "$.reservationId",
+              "equals": "{id}"
+            },
+            {
+              "jsonPath": "$.status",
+              "equals": "CANCELLED"
+            }
+          ],
+          "credentialRef": "initial-user"
+        },
+        {
+          "id": "repeat",
+          "type": "http",
+          "method": "POST",
+          "path": "/reservations/{id}/cancel",
+          "expect": [
+            {
+              "status": 409
+            },
+            {
+              "jsonPath": "$.code",
+              "equals": "RESERVATION_NOT_ACTIVE"
+            }
+          ],
+          "credentialRef": "initial-user"
+        },
+        {
+          "id": "once",
+          "type": "readonlyProbe",
+          "probeId": "reservation-balance",
+          "expect": [
+            {
+              "jsonPath": "$.active",
+              "equals": 0
+            },
+            {
+              "jsonPath": "$.mine",
+              "equals": 0
+            },
+            {
+              "jsonPath": "$.remaining",
+              "equals": 1
+            },
+            {
+              "jsonPath": "$.capacity",
+              "equals": 1
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "schemaVersion": 2,
+      "caseId": "reserve-after-cancel",
+      "projectId": "las",
+      "revision": "6aa8e757519ff1a6313c1e5c9007b107c7b45603",
+      "ruleRefs": [
+        "FREE-LIFECYCLE"
+      ],
+      "steps": [
+        {
+          "id": "reserve",
+          "type": "http",
+          "method": "POST",
+          "path": "/sessions/{sessionId}/reservations",
+          "expect": [
+            {
+              "status": 201
+            },
+            {
+              "jsonPath": "$.userId",
+              "equals": "{userId}"
+            },
+            {
+              "jsonPath": "$.status",
+              "equals": "ACTIVE"
+            },
+            {
+              "jsonPath": "$.reservationId",
+              "type": "number"
+            }
+          ],
+          "credentialRef": "initial-user",
+          "extract": {
+            "id": "$.reservationId"
+          }
+        },
+        {
+          "id": "cancel",
+          "type": "http",
+          "method": "POST",
+          "path": "/reservations/{id}/cancel",
+          "expect": [
+            {
+              "status": 200
+            },
+            {
+              "jsonPath": "$.reservationId",
+              "equals": "{id}"
+            },
+            {
+              "jsonPath": "$.status",
+              "equals": "CANCELLED"
+            }
+          ],
+          "credentialRef": "initial-user"
+        },
+        {
+          "id": "rebook",
+          "type": "http",
+          "method": "POST",
+          "path": "/sessions/{sessionId}/reservations",
+          "expect": [
+            {
+              "status": 201
+            },
+            {
+              "jsonPath": "$.userId",
+              "equals": "{userId}"
+            },
+            {
+              "jsonPath": "$.status",
+              "equals": "ACTIVE"
+            },
+            {
+              "jsonPath": "$.reservationId",
+              "type": "number"
+            }
+          ],
+          "credentialRef": "initial-user",
+          "extract": {
+            "id": "$.reservationId"
+          }
+        },
+        {
+          "id": "cancelAgain",
+          "type": "http",
+          "method": "POST",
+          "path": "/reservations/{id}/cancel",
+          "expect": [
+            {
+              "status": 200
+            },
+            {
+              "jsonPath": "$.reservationId",
+              "equals": "{id}"
+            },
+            {
+              "jsonPath": "$.status",
+              "equals": "CANCELLED"
+            }
+          ],
+          "credentialRef": "initial-user"
+        },
+        {
+          "id": "restored",
+          "type": "readonlyProbe",
+          "probeId": "reservation-balance",
+          "expect": [
+            {
+              "jsonPath": "$.active",
+              "equals": 0
+            },
+            {
+              "jsonPath": "$.mine",
+              "equals": 0
+            },
+            {
+              "jsonPath": "$.remaining",
+              "equals": 1
+            },
+            {
+              "jsonPath": "$.capacity",
+              "equals": 1
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "schemaVersion": 2,
+      "caseId": "reserve-await-restored",
+      "projectId": "las",
+      "revision": "6aa8e757519ff1a6313c1e5c9007b107c7b45603",
+      "ruleRefs": [
+        "FREE-LIFECYCLE"
+      ],
+      "steps": [
+        {
+          "id": "reserve",
+          "type": "http",
+          "method": "POST",
+          "path": "/sessions/{sessionId}/reservations",
+          "expect": [
+            {
+              "status": 201
+            },
+            {
+              "jsonPath": "$.userId",
+              "equals": "{userId}"
+            },
+            {
+              "jsonPath": "$.status",
+              "equals": "ACTIVE"
+            },
+            {
+              "jsonPath": "$.reservationId",
+              "type": "number"
+            }
+          ],
+          "credentialRef": "initial-user",
+          "extract": {
+            "id": "$.reservationId"
+          }
+        },
+        {
+          "id": "cancel",
+          "type": "http",
+          "method": "POST",
+          "path": "/reservations/{id}/cancel",
+          "expect": [
+            {
+              "status": 200
+            },
+            {
+              "jsonPath": "$.reservationId",
+              "equals": "{id}"
+            },
+            {
+              "jsonPath": "$.status",
+              "equals": "CANCELLED"
+            }
+          ],
+          "credentialRef": "initial-user"
+        },
+        {
+          "id": "wait",
+          "type": "await",
+          "timeoutMs": 4000,
+          "intervalMs": 200,
+          "step": {
+            "id": "returned",
+            "type": "readonlyProbe",
+            "probeId": "reservation-balance",
+            "expect": [
+              {
+                "jsonPath": "$.active",
+                "equals": 0
+              },
+              {
+                "jsonPath": "$.mine",
+                "equals": 0
+              },
+              {
+                "jsonPath": "$.remaining",
+                "equals": 1
+              },
+              {
+                "jsonPath": "$.capacity",
+                "equals": 1
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "schemaVersion": 2,
+      "caseId": "profile-parallel",
+      "projectId": "las",
+      "revision": "6aa8e757519ff1a6313c1e5c9007b107c7b45603",
+      "ruleRefs": [
+        "IDENTITY"
+      ],
+      "steps": [
+        {
+          "id": "parallel",
+          "type": "concurrent",
+          "concurrency": 2,
+          "repetitions": 4,
+          "step": {
+            "id": "reader",
+            "type": "http",
+            "method": "GET",
+            "path": "/users/me",
+            "expect": [
+              {
+                "status": 200
+              },
+              {
+                "jsonPath": "$.id",
+                "equals": "{userId}"
+              },
+              {
+                "jsonPath": "$.role",
+                "equals": "USER"
+              },
+              {
+                "jsonPath": "$.status",
+                "equals": "ACTIVE"
+              }
+            ],
+            "credentialRef": "initial-user"
+          }
+        },
+        {
+          "id": "unchanged",
+          "type": "readonlyProbe",
+          "probeId": "initial-user-state",
+          "expect": [
+            {
+              "jsonPath": "$.status",
+              "equals": "ACTIVE"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

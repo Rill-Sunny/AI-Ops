@@ -1,0 +1,91 @@
+{
+  "version": 1,
+  "partition": "tuning",
+  "rules": [
+    {
+      "id": "TICKET-ORDER",
+      "statement": "An unpaid order holds no stock. Identical purchase intent returns the same order. Only pending orders can be cancelled or paid. Ticket order and payment API contracts at the pinned revision."
+    },
+    {
+      "id": "TICKET-REFUND",
+      "statement": "Refund admission holds no inventory. The registered 20-day fixture charges 15%. Processing returns each seat, ticket allowance and stock exactly once. Source: docs/api/ticket-refunds.md."
+    }
+  ],
+  "cases": [
+    {"schemaVersion":2,"projectId":"las","revision":"6aa8e757519ff1a6313c1e5c9007b107c7b45603","caseId":"pending-order-does-not-hold-seats","ruleRefs":["TICKET-ORDER"],"steps":[
+      {"id":"before","type":"readonlyProbe","probeId":"ticket-stock","expect":[{"jsonPath":"$.remaining","equals":2},{"jsonPath":"$.availableSeats","equals":2},{"jsonPath":"$.validTickets","equals":0},{"jsonPath":"$.buyerCount","equals":0}]},
+      {"id":"create","type":"http","method":"POST","path":"/ticket-orders","credentialRef":"initial-user","expect":[{"status":201},{"jsonPath":"$.status","equals":"PENDING_PAYMENT"}],"body":{"requestId":"t31","sessionId":"{paidSessionId}","items":[{"zoneId":"{paidZoneId}","allocationMode":"AUTO_ASSIGN","quantity":1,"acceptNonAdjacent":true}]},"extract":{"orderId":"$.orderId"}},
+      {"id":"readPending","type":"http","method":"GET","path":"/ticket-orders/{orderId}","credentialRef":"initial-user","expect":[{"status":200},{"jsonPath":"$.status","equals":"PENDING_PAYMENT"},{"jsonPath":"$.orderId","equals":"{orderId}"}]},
+      {"id":"pending","type":"readonlyProbe","probeId":"ticket-stock","expect":[{"jsonPath":"$.remaining","equals":2},{"jsonPath":"$.availableSeats","equals":2},{"jsonPath":"$.validTickets","equals":0},{"jsonPath":"$.buyerCount","equals":0}]},
+      {"id":"cancel","type":"http","method":"POST","path":"/ticket-orders/{orderId}/cancel","credentialRef":"initial-user","expect":[{"status":200},{"jsonPath":"$.status","equals":"CLOSED"},{"jsonPath":"$.closedReason","equals":"USER_CANCELLED"}]}
+    ]},
+    {"schemaVersion":2,"projectId":"las","revision":"6aa8e757519ff1a6313c1e5c9007b107c7b45603","caseId":"purchase-intent-replay-same-order","ruleRefs":["TICKET-ORDER"],"steps":[
+      {"id":"create","type":"http","method":"POST","path":"/ticket-orders","credentialRef":"initial-user","expect":[{"status":201},{"jsonPath":"$.status","equals":"PENDING_PAYMENT"}],"body":{"requestId":"t32","sessionId":"{paidSessionId}","items":[{"zoneId":"{paidZoneId}","allocationMode":"AUTO_ASSIGN","quantity":1,"acceptNonAdjacent":true}]},"extract":{"orderId":"$.orderId"}},
+      {"id":"sameIntent","type":"http","method":"POST","path":"/ticket-orders","credentialRef":"initial-user","expect":[{"status":200},{"jsonPath":"$.orderId","equals":"{orderId}"}],"body":{"requestId":"t32","sessionId":"{paidSessionId}","items":[{"zoneId":"{paidZoneId}","allocationMode":"AUTO_ASSIGN","quantity":1,"acceptNonAdjacent":true}]}},
+      {"id":"cancel","type":"http","method":"POST","path":"/ticket-orders/{orderId}/cancel","credentialRef":"initial-user","expect":[{"status":200},{"jsonPath":"$.status","equals":"CLOSED"},{"jsonPath":"$.closedReason","equals":"USER_CANCELLED"}]},
+      {"id":"after","type":"readonlyProbe","probeId":"ticket-stock","expect":[{"jsonPath":"$.remaining","equals":2},{"jsonPath":"$.availableSeats","equals":2},{"jsonPath":"$.validTickets","equals":0},{"jsonPath":"$.buyerCount","equals":0}]}
+    ]},
+    {"schemaVersion":2,"projectId":"las","revision":"6aa8e757519ff1a6313c1e5c9007b107c7b45603","caseId":"changed-purchase-intent-is-rejected","ruleRefs":["TICKET-ORDER"],"steps":[
+      {"id":"create","type":"http","method":"POST","path":"/ticket-orders","credentialRef":"initial-user","expect":[{"status":201},{"jsonPath":"$.status","equals":"PENDING_PAYMENT"}],"body":{"requestId":"t33","sessionId":"{paidSessionId}","items":[{"zoneId":"{paidZoneId}","allocationMode":"AUTO_ASSIGN","quantity":1,"acceptNonAdjacent":true}]},"extract":{"orderId":"$.orderId"}},
+      {"id":"changedIntent","type":"http","method":"POST","path":"/ticket-orders","credentialRef":"initial-user","expect":[{"status":409},{"jsonPath":"$.code","equals":"IDEMPOTENCY_CONFLICT"}],"body":{"requestId":"t33","sessionId":"{paidSessionId}","items":[{"zoneId":"{paidZoneId}","allocationMode":"AUTO_ASSIGN","quantity":2,"acceptNonAdjacent":true}]}},
+      {"id":"stillPending","type":"http","method":"GET","path":"/ticket-orders/{orderId}","credentialRef":"initial-user","expect":[{"status":200},{"jsonPath":"$.status","equals":"PENDING_PAYMENT"},{"jsonPath":"$.orderId","equals":"{orderId}"}]},
+      {"id":"cancel","type":"http","method":"POST","path":"/ticket-orders/{orderId}/cancel","credentialRef":"initial-user","expect":[{"status":200},{"jsonPath":"$.status","equals":"CLOSED"},{"jsonPath":"$.closedReason","equals":"USER_CANCELLED"}]}
+    ]},
+    {"schemaVersion":2,"projectId":"las","revision":"6aa8e757519ff1a6313c1e5c9007b107c7b45603","caseId":"repeat-order-cancel-preserves-stock","ruleRefs":["TICKET-ORDER"],"steps":[
+      {"id":"create","type":"http","method":"POST","path":"/ticket-orders","credentialRef":"initial-user","expect":[{"status":201},{"jsonPath":"$.status","equals":"PENDING_PAYMENT"}],"body":{"requestId":"t34","sessionId":"{paidSessionId}","items":[{"zoneId":"{paidZoneId}","allocationMode":"AUTO_ASSIGN","quantity":1,"acceptNonAdjacent":true}]},"extract":{"orderId":"$.orderId"}},
+      {"id":"cancel","type":"http","method":"POST","path":"/ticket-orders/{orderId}/cancel","credentialRef":"initial-user","expect":[{"status":200},{"jsonPath":"$.status","equals":"CLOSED"},{"jsonPath":"$.closedReason","equals":"USER_CANCELLED"}]},
+      {"id":"repeatCancel","type":"http","method":"POST","path":"/ticket-orders/{orderId}/cancel","credentialRef":"initial-user","expect":[{"status":409},{"jsonPath":"$.code","equals":"ORDER_NOT_PENDING"}]},
+      {"id":"after","type":"readonlyProbe","probeId":"ticket-stock","expect":[{"jsonPath":"$.remaining","equals":2},{"jsonPath":"$.availableSeats","equals":2},{"jsonPath":"$.validTickets","equals":0},{"jsonPath":"$.buyerCount","equals":0}]}
+    ]},
+    {"schemaVersion":2,"projectId":"las","revision":"6aa8e757519ff1a6313c1e5c9007b107c7b45603","caseId":"anonymous-payment-does-not-sell-seat","ruleRefs":["TICKET-ORDER"],"steps":[
+      {"id":"create","type":"http","method":"POST","path":"/ticket-orders","credentialRef":"initial-user","expect":[{"status":201},{"jsonPath":"$.status","equals":"PENDING_PAYMENT"}],"body":{"requestId":"t35","sessionId":"{paidSessionId}","items":[{"zoneId":"{paidZoneId}","allocationMode":"AUTO_ASSIGN","quantity":1,"acceptNonAdjacent":true}]},"extract":{"orderId":"$.orderId"}},
+      {"id":"anonymousPay","type":"http","method":"POST","path":"/ticket-orders/{orderId}/pay","expect":[{"status":401},{"jsonPath":"$.code","equals":"UNAUTHORIZED"}]},
+      {"id":"stillPending","type":"http","method":"GET","path":"/ticket-orders/{orderId}","credentialRef":"initial-user","expect":[{"status":200},{"jsonPath":"$.status","equals":"PENDING_PAYMENT"},{"jsonPath":"$.orderId","equals":"{orderId}"}]},
+      {"id":"afterReject","type":"readonlyProbe","probeId":"ticket-stock","expect":[{"jsonPath":"$.remaining","equals":2},{"jsonPath":"$.availableSeats","equals":2},{"jsonPath":"$.validTickets","equals":0},{"jsonPath":"$.buyerCount","equals":0}]},
+      {"id":"cancel","type":"http","method":"POST","path":"/ticket-orders/{orderId}/cancel","credentialRef":"initial-user","expect":[{"status":200},{"jsonPath":"$.status","equals":"CLOSED"},{"jsonPath":"$.closedReason","equals":"USER_CANCELLED"}]}
+    ]},
+    {"schemaVersion":2,"projectId":"las","revision":"6aa8e757519ff1a6313c1e5c9007b107c7b45603","caseId":"closed-order-cannot-be-paid","ruleRefs":["TICKET-ORDER"],"steps":[
+      {"id":"create","type":"http","method":"POST","path":"/ticket-orders","credentialRef":"initial-user","expect":[{"status":201},{"jsonPath":"$.status","equals":"PENDING_PAYMENT"}],"body":{"requestId":"t36","sessionId":"{paidSessionId}","items":[{"zoneId":"{paidZoneId}","allocationMode":"AUTO_ASSIGN","quantity":1,"acceptNonAdjacent":true}]},"extract":{"orderId":"$.orderId"}},
+      {"id":"cancel","type":"http","method":"POST","path":"/ticket-orders/{orderId}/cancel","credentialRef":"initial-user","expect":[{"status":200},{"jsonPath":"$.status","equals":"CLOSED"},{"jsonPath":"$.closedReason","equals":"USER_CANCELLED"}]},
+      {"id":"closedPay","type":"http","method":"POST","path":"/ticket-orders/{orderId}/pay","credentialRef":"initial-user","expect":[{"status":409},{"jsonPath":"$.code","equals":"ORDER_NOT_PENDING"}]},
+      {"id":"afterReject","type":"readonlyProbe","probeId":"ticket-stock","expect":[{"jsonPath":"$.remaining","equals":2},{"jsonPath":"$.availableSeats","equals":2},{"jsonPath":"$.validTickets","equals":0},{"jsonPath":"$.buyerCount","equals":0}]}
+    ]},
+    {"schemaVersion":2,"projectId":"las","revision":"6aa8e757519ff1a6313c1e5c9007b107c7b45603","caseId":"payment-replay-returns-original-ticket","ruleRefs":["TICKET-ORDER","TICKET-REFUND"],"steps":[
+      {"id":"create","type":"http","method":"POST","path":"/ticket-orders","credentialRef":"initial-user","expect":[{"status":201},{"jsonPath":"$.status","equals":"PENDING_PAYMENT"}],"body":{"requestId":"t37","sessionId":"{paidSessionId}","items":[{"zoneId":"{paidZoneId}","allocationMode":"AUTO_ASSIGN","quantity":1,"acceptNonAdjacent":true}]},"extract":{"orderId":"$.orderId"}},
+      {"id":"pay","type":"http","method":"POST","path":"/ticket-orders/{orderId}/pay","credentialRef":"initial-user","expect":[{"status":200},{"jsonPath":"$.status","equals":"PAID"},{"jsonPath":"$.tickets[0].ticketId","type":"number"}],"extract":{"ticketId":"$.tickets[0].ticketId"}},
+      {"id":"repeatPayment","type":"http","method":"POST","path":"/ticket-orders/{orderId}/pay","credentialRef":"initial-user","expect":[{"status":200},{"jsonPath":"$.tickets[0].ticketId","equals":"{ticketId}"}]},
+      {"id":"chargedOnce","type":"readonlyProbe","probeId":"ticket-stock","expect":[{"jsonPath":"$.remaining","equals":1},{"jsonPath":"$.availableSeats","equals":1},{"jsonPath":"$.validTickets","equals":1},{"jsonPath":"$.buyerCount","equals":1}]},
+      {"id":"apply","type":"http","method":"POST","path":"/ticket-refunds","credentialRef":"initial-user","expect":[{"status":201},{"jsonPath":"$.status","equals":"PENDING"},{"jsonPath":"$.items[0].feeRate","equals":0.15},{"jsonPath":"$.items[0].refundAmount","equals":85}],"body":{"requestId":"r37","orderId":"{orderId}","ticketIds":["{ticketId}"],"reason":"DAY16"},"extract":{"refundId":"$.refundId"}},
+      {"id":"process","type":"http","method":"POST","path":"/ticket-refunds/{refundId}/process","credentialRef":"initial-user","expect":[{"status":200},{"jsonPath":"$.status","equals":"SUCCEEDED"}]},
+      {"id":"after","type":"readonlyProbe","probeId":"ticket-stock","expect":[{"jsonPath":"$.remaining","equals":2},{"jsonPath":"$.availableSeats","equals":2},{"jsonPath":"$.validTickets","equals":0},{"jsonPath":"$.buyerCount","equals":0}]}
+    ]},
+    {"schemaVersion":2,"projectId":"las","revision":"6aa8e757519ff1a6313c1e5c9007b107c7b45603","caseId":"refund-application-replay-same-quote","ruleRefs":["TICKET-ORDER","TICKET-REFUND"],"steps":[
+      {"id":"create","type":"http","method":"POST","path":"/ticket-orders","credentialRef":"initial-user","expect":[{"status":201},{"jsonPath":"$.status","equals":"PENDING_PAYMENT"}],"body":{"requestId":"t38","sessionId":"{paidSessionId}","items":[{"zoneId":"{paidZoneId}","allocationMode":"AUTO_ASSIGN","quantity":1,"acceptNonAdjacent":true}]},"extract":{"orderId":"$.orderId"}},
+      {"id":"pay","type":"http","method":"POST","path":"/ticket-orders/{orderId}/pay","credentialRef":"initial-user","expect":[{"status":200},{"jsonPath":"$.status","equals":"PAID"},{"jsonPath":"$.tickets[0].ticketId","type":"number"}],"extract":{"ticketId":"$.tickets[0].ticketId"}},
+      {"id":"apply","type":"http","method":"POST","path":"/ticket-refunds","credentialRef":"initial-user","expect":[{"status":201},{"jsonPath":"$.status","equals":"PENDING"},{"jsonPath":"$.items[0].feeRate","equals":0.15},{"jsonPath":"$.items[0].refundAmount","equals":85}],"body":{"requestId":"r38","orderId":"{orderId}","ticketIds":["{ticketId}"],"reason":"DAY16"},"extract":{"refundId":"$.refundId"}},
+      {"id":"sameApplication","type":"http","method":"POST","path":"/ticket-refunds","credentialRef":"initial-user","expect":[{"status":201},{"jsonPath":"$.refundId","equals":"{refundId}"},{"jsonPath":"$.items[0].refundAmount","equals":85}],"body":{"requestId":"r38","orderId":"{orderId}","ticketIds":["{ticketId}"],"reason":"DAY16"}},
+      {"id":"pending","type":"readonlyProbe","probeId":"ticket-stock","expect":[{"jsonPath":"$.remaining","equals":1},{"jsonPath":"$.availableSeats","equals":1},{"jsonPath":"$.validTickets","equals":1},{"jsonPath":"$.buyerCount","equals":1}]},
+      {"id":"process","type":"http","method":"POST","path":"/ticket-refunds/{refundId}/process","credentialRef":"initial-user","expect":[{"status":200},{"jsonPath":"$.status","equals":"SUCCEEDED"}]},
+      {"id":"after","type":"readonlyProbe","probeId":"ticket-stock","expect":[{"jsonPath":"$.remaining","equals":2},{"jsonPath":"$.availableSeats","equals":2},{"jsonPath":"$.validTickets","equals":0},{"jsonPath":"$.buyerCount","equals":0}]}
+    ]},
+    {"schemaVersion":2,"projectId":"las","revision":"6aa8e757519ff1a6313c1e5c9007b107c7b45603","caseId":"second-refund-request-rejected","ruleRefs":["TICKET-ORDER","TICKET-REFUND"],"steps":[
+      {"id":"create","type":"http","method":"POST","path":"/ticket-orders","credentialRef":"initial-user","expect":[{"status":201},{"jsonPath":"$.status","equals":"PENDING_PAYMENT"}],"body":{"requestId":"t39","sessionId":"{paidSessionId}","items":[{"zoneId":"{paidZoneId}","allocationMode":"AUTO_ASSIGN","quantity":1,"acceptNonAdjacent":true}]},"extract":{"orderId":"$.orderId"}},
+      {"id":"pay","type":"http","method":"POST","path":"/ticket-orders/{orderId}/pay","credentialRef":"initial-user","expect":[{"status":200},{"jsonPath":"$.status","equals":"PAID"},{"jsonPath":"$.tickets[0].ticketId","type":"number"}],"extract":{"ticketId":"$.tickets[0].ticketId"}},
+      {"id":"apply","type":"http","method":"POST","path":"/ticket-refunds","credentialRef":"initial-user","expect":[{"status":201},{"jsonPath":"$.status","equals":"PENDING"},{"jsonPath":"$.items[0].feeRate","equals":0.15},{"jsonPath":"$.items[0].refundAmount","equals":85}],"body":{"requestId":"r39","orderId":"{orderId}","ticketIds":["{ticketId}"],"reason":"DAY16"},"extract":{"refundId":"$.refundId"}},
+      {"id":"differentKey","type":"http","method":"POST","path":"/ticket-refunds","credentialRef":"initial-user","expect":[{"status":409},{"jsonPath":"$.code","equals":"REFUND_ALREADY_REQUESTED"}],"body":{"requestId":"r39-second","orderId":"{orderId}","ticketIds":["{ticketId}"],"reason":"DAY16"}},
+      {"id":"stillSold","type":"readonlyProbe","probeId":"ticket-stock","expect":[{"jsonPath":"$.remaining","equals":1},{"jsonPath":"$.availableSeats","equals":1},{"jsonPath":"$.validTickets","equals":1},{"jsonPath":"$.buyerCount","equals":1}]},
+      {"id":"process","type":"http","method":"POST","path":"/ticket-refunds/{refundId}/process","credentialRef":"initial-user","expect":[{"status":200},{"jsonPath":"$.status","equals":"SUCCEEDED"}]},
+      {"id":"after","type":"readonlyProbe","probeId":"ticket-stock","expect":[{"jsonPath":"$.remaining","equals":2},{"jsonPath":"$.availableSeats","equals":2},{"jsonPath":"$.validTickets","equals":0},{"jsonPath":"$.buyerCount","equals":0}]}
+    ]},
+    {"schemaVersion":2,"projectId":"las","revision":"6aa8e757519ff1a6313c1e5c9007b107c7b45603","caseId":"processed-refund-restores-once","ruleRefs":["TICKET-ORDER","TICKET-REFUND"],"steps":[
+      {"id":"create","type":"http","method":"POST","path":"/ticket-orders","credentialRef":"initial-user","expect":[{"status":201},{"jsonPath":"$.status","equals":"PENDING_PAYMENT"}],"body":{"requestId":"t40","sessionId":"{paidSessionId}","items":[{"zoneId":"{paidZoneId}","allocationMode":"AUTO_ASSIGN","quantity":1,"acceptNonAdjacent":true}]},"extract":{"orderId":"$.orderId"}},
+      {"id":"pay","type":"http","method":"POST","path":"/ticket-orders/{orderId}/pay","credentialRef":"initial-user","expect":[{"status":200},{"jsonPath":"$.status","equals":"PAID"},{"jsonPath":"$.tickets[0].ticketId","type":"number"}],"extract":{"ticketId":"$.tickets[0].ticketId"}},
+      {"id":"sold","type":"readonlyProbe","probeId":"ticket-stock","expect":[{"jsonPath":"$.remaining","equals":1},{"jsonPath":"$.availableSeats","equals":1},{"jsonPath":"$.validTickets","equals":1},{"jsonPath":"$.buyerCount","equals":1}]},
+      {"id":"apply","type":"http","method":"POST","path":"/ticket-refunds","credentialRef":"initial-user","expect":[{"status":201},{"jsonPath":"$.status","equals":"PENDING"},{"jsonPath":"$.items[0].feeRate","equals":0.15},{"jsonPath":"$.items[0].refundAmount","equals":85}],"body":{"requestId":"r40","orderId":"{orderId}","ticketIds":["{ticketId}"],"reason":"DAY16"},"extract":{"refundId":"$.refundId"}},
+      {"id":"process","type":"http","method":"POST","path":"/ticket-refunds/{refundId}/process","credentialRef":"initial-user","expect":[{"status":200},{"jsonPath":"$.status","equals":"SUCCEEDED"}]},
+      {"id":"repeatProcess","type":"http","method":"POST","path":"/ticket-refunds/{refundId}/process","credentialRef":"initial-user","expect":[{"status":200},{"jsonPath":"$.status","equals":"SUCCEEDED"}]},
+      {"id":"refunded","type":"http","method":"GET","path":"/ticket-orders/{orderId}","credentialRef":"initial-user","expect":[{"status":200},{"jsonPath":"$.status","equals":"REFUNDED"},{"jsonPath":"$.orderId","equals":"{orderId}"}]},
+      {"id":"restoredOnce","type":"readonlyProbe","probeId":"ticket-stock","expect":[{"jsonPath":"$.remaining","equals":2},{"jsonPath":"$.availableSeats","equals":2},{"jsonPath":"$.validTickets","equals":0},{"jsonPath":"$.buyerCount","equals":0}]}
+    ]}
+  ]
+}

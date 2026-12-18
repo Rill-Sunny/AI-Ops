@@ -1,0 +1,21 @@
+name: LAS Agent checks
+on:
+  pull_request_target:
+    types: [opened, synchronize, reopened]
+permissions: {}
+jobs:
+  verify:
+    runs-on: [self-hosted, Windows, las-agent]
+    timeout-minutes: 60
+    env:
+      AGENT_ROOT: ${{ vars.AGENT_ROOT }}
+      LAS_CI_REPOSITORY: ${{ github.repository }}
+      AGENT_API_KEY: ${{ secrets.LAS_AGENT_CI_KEY }}
+    steps:
+      - name: Run the registered revision on the local Agent
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Set-Location -LiteralPath $env:AGENT_ROOT
+          python -B scripts/p4/day18_ci.py
+          exit $LASTEXITCODE

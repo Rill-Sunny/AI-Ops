@@ -1,0 +1,50 @@
+{
+  "partition": "tuning",
+  "projectId": "las",
+  "sourceRevision": "6aa8e757519ff1a6313c1e5c9007b107c7b45603",
+  "rules": [
+    {"id":"REPEATED-CANCELLATION","statement":"Cancelling an already cancelled reservation is rejected with HTTP 409 and RESERVATION_NOT_ACTIVE, including after the same owner logs in again; rejection does not consume any quota."},
+    {"id":"READINESS","statement":"The container's public health endpoint returns HTTP 200 and status UP when the app and its required local dependencies are healthy."}
+  ],
+  "cases": [
+    {"caseId":"profile-token-not-sticky","group":"normal","ruleRefs":["IDENTITY"],"steps":[
+      {"id":"withToken","type":"http","method":"GET","path":"/users/me","credentialRef":"initial-user","expect":[{"status":200},{"jsonPath":"$.id","equals":"{userId}"}]},
+      {"id":"withoutToken","type":"http","method":"GET","path":"/users/me","expect":[{"status":401},{"jsonPath":"$.code","equals":"UNAUTHORIZED"}]}]},
+    {"caseId":"unauthenticated-cancel-preserves-quota","group":"normal","ruleRefs":["FREE-LIFECYCLE"],"steps":[
+      {"id":"book","type":"http","method":"POST","path":"/sessions/{sessionId}/reservations","credentialRef":"initial-user","expect":[{"status":201}],"extract":{"id":"$.reservationId"}},
+      {"id":"anonymousCancel","type":"http","method":"POST","path":"/reservations/{id}/cancel","expect":[{"status":401}]},
+      {"id":"stillHeld","type":"readonlyProbe","probeId":"reservation-balance","expect":[{"jsonPath":"$.mine","equals":1},{"jsonPath":"$.remaining","equals":0}]},
+      {"id":"ownerCancel","type":"http","method":"POST","path":"/reservations/{id}/cancel","credentialRef":"initial-user","expect":[{"status":200}]}]},
+    {"caseId":"reservation-visible-before-cancel","group":"normal","ruleRefs":["FREE-LIFECYCLE"],"steps":[
+      {"id":"book","type":"http","method":"POST","path":"/sessions/{sessionId}/reservations","credentialRef":"initial-user","expect":[{"status":201}],"extract":{"id":"$.reservationId"}},
+      {"id":"waitForDebit","type":"await","timeoutMs":4000,"intervalMs":150,"step":{"id":"held","type":"readonlyProbe","probeId":"reservation-balance","expect":[{"jsonPath":"$.active","equals":1},{"jsonPath":"$.remaining","equals":0}]}},
+      {"id":"ownerCancel","type":"http","method":"POST","path":"/reservations/{id}/cancel","credentialRef":"initial-user","expect":[{"status":200}]}]},
+    {"caseId":"parallel-anonymous-profiles","group":"normal","ruleRefs":["IDENTITY"],"steps":[
+      {"id":"parallel","type":"concurrent","concurrency":2,"repetitions":3,"step":{"id":"anon","type":"http","method":"GET","path":"/users/me","expect":[{"status":401},{"jsonPath":"$.code","equals":"UNAUTHORIZED"}]}}]},
+    {"caseId":"login-renewal-retains-user","group":"normal","ruleRefs":["IDENTITY"],"steps":[
+      {"id":"firstLogin","type":"http","method":"POST","path":"/auth/login","body":{"username":"{username}","password":"{password}"},"expect":[{"status":200},{"jsonPath":"$.accessToken","type":"string"}]},
+      {"id":"newLogin","type":"http","method":"POST","path":"/auth/login","body":{"username":"{username}","password":"{password}"},"expect":[{"status":200},{"jsonPath":"$.accessToken","type":"string"}]},
+      {"id":"readUsingLatest","type":"http","method":"GET","path":"/users/me","credentialRef":"login-token","expect":[{"status":200},{"jsonPath":"$.id","equals":"{userId}"}]}]},
+    {"caseId":"stale-cancel-keeps-rebooked-seat","group":"normal","ruleRefs":["FREE-LIFECYCLE"],"steps":[
+      {"id":"first","type":"http","method":"POST","path":"/sessions/{sessionId}/reservations","credentialRef":"initial-user","expect":[{"status":201}],"extract":{"id":"$.reservationId"}},
+      {"id":"cancelFirst","type":"http","method":"POST","path":"/reservations/{id}/cancel","credentialRef":"initial-user","expect":[{"status":200}]},
+      {"id":"rebook","type":"http","method":"POST","path":"/sessions/{sessionId}/reservations","credentialRef":"initial-user","expect":[{"status":201},{"jsonPath":"$.status","equals":"ACTIVE"}]},
+      {"id":"replayOldId","type":"http","method":"POST","path":"/reservations/{id}/cancel","credentialRef":"initial-user","expect":[{"status":409},{"jsonPath":"$.code","equals":"RESERVATION_NOT_ACTIVE"}]},
+      {"id":"newBookingStillHeld","type":"readonlyProbe","probeId":"reservation-balance","expect":[{"jsonPath":"$.mine","equals":1},{"jsonPath":"$.active","equals":1},{"jsonPath":"$.remaining","equals":0}]}]},
+    {"caseId":"renewed-login-rejects-cancelled-reservation","group":"defect","ruleRefs":["REPEATED-CANCELLATION","FREE-LIFECYCLE"],"steps":[
+      {"id":"book","type":"http","method":"POST","path":"/sessions/{sessionId}/reservations","credentialRef":"initial-user","expect":[{"status":201}],"extract":{"id":"$.reservationId"}},
+      {"id":"cancel","type":"http","method":"POST","path":"/reservations/{id}/cancel","credentialRef":"initial-user","expect":[{"status":200},{"jsonPath":"$.status","equals":"CANCELLED"}]},
+      {"id":"renewLogin","type":"http","method":"POST","path":"/auth/login","body":{"username":"{username}","password":"{password}"},"expect":[{"status":200},{"jsonPath":"$.accessToken","type":"string"}]},
+      {"id":"cancelWithFreshToken","type":"http","method":"POST","path":"/reservations/{id}/cancel","credentialRef":"login-token","expect":[{"status":409},{"jsonPath":"$.code","equals":"RESERVATION_NOT_ACTIVE"}]},
+      {"id":"quotaStillFree","type":"readonlyProbe","probeId":"reservation-balance","expect":[{"jsonPath":"$.mine","equals":0},{"jsonPath":"$.remaining","equals":1}]}]},
+    {"caseId":"profile-before-readiness","group":"transient","ruleRefs":["IDENTITY","READINESS"],"steps":[
+      {"id":"profileStillWorks","type":"http","method":"GET","path":"/users/me","credentialRef":"initial-user","expect":[{"status":200},{"jsonPath":"$.role","equals":"USER"}]},
+      {"id":"allHealthy","type":"http","method":"GET","path":"/actuator/health","expect":[{"status":200},{"jsonPath":"$.status","equals":"UP"}]}]},
+    {"caseId":"stored-role-without-oracle","group":"insufficient","ruleRefs":["IDENTITY"],"steps":[
+      {"id":"activeProfile","type":"http","method":"GET","path":"/users/me","credentialRef":"initial-user","expect":[{"status":200}]},
+      {"id":"unjudgedAccount","type":"readonlyProbe","probeId":"initial-user-state","expect":[]}]},
+    {"caseId":"parallel-readiness-and-profile","group":"tool","ruleRefs":["READINESS","IDENTITY"],"steps":[
+      {"id":"parallelHealth","type":"concurrent","concurrency":2,"repetitions":2,"step":{"id":"health","type":"http","method":"GET","path":"/actuator/health","expect":[{"status":200},{"jsonPath":"$.status","equals":"UP"}]}},
+      {"id":"authenticatedProfile","type":"http","method":"GET","path":"/users/me","credentialRef":"initial-user","expect":[{"status":200},{"jsonPath":"$.id","equals":"{userId}"}]}]}
+  ]
+}
